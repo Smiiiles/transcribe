@@ -1,0 +1,419 @@
+#!/usr/bin/env python3
+"""
+transcribe - video and audio to text with whisper.cpp, on a server over SSH or on this machine.
+
+usage: transcribe [--local] [-l LANG] [-a N] [--tracks] [--autosubs|--nosubs] [--srt] [--txt] [--all] FILE|URL ...
+
+Settings: ~/.config/transcribe/env (Windows: %APPDATA%\\transcribe\\env). See README.md.
+transcribe --serve JOB SOURCE LANG SUBS is the internal half that does the work, locally or on the server.
+"""
+import argparse
+import glob
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+HOME = Path.home()
+WIN = os.name == "nt"
+if WIN:
+    CONFIG = Path(os.environ.get("APPDATA") or HOME / "AppData" / "Roaming") / "transcribe"
+    CACHE = Path(os.environ.get("LOCALAPPDATA") or HOME / "AppData" / "Local") / "transcribe" / "cache"
+else:
+    CONFIG = HOME / ".config" / "transcribe"
+    CACHE = HOME / ".cache" / "transcribe"
+OUT = HOME / "Downloads" / "Transcripts"
+TURBO = "large-v3-turbo-q5_0.bin"
+KB = "kb-whisper-large-q5_0.bin"
+RESERVED = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
+
+
+def say(msg):
+    print(f">> {msg}", flush=True)
+
+
+def load_env():
+    f = CONFIG / "env"
+    if not f.is_file():
+        return
+    for line in f.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        m = re.match(r"\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$", line.lstrip("\ufeff"))
+        if m:
+            v = m.group(2).strip().strip("'\"")
+            os.environ.setdefault(m.group(1), os.path.expandvars(os.path.expanduser(v)))
+
+
+def tool(env, *candidates):
+    v = os.environ.get(env)
+    if v:
+        return v if Path(v).is_file() else shutil.which(v)
+    for c in candidates:
+        if isinstance(c, Path):
+            if c.is_file():
+                return str(c)
+        else:
+            found = shutil.which(c)
+            if found:
+                return found
+    return None
+
+
+def whisper_cli():
+    return tool("TRANSCRIBE_WHISPER", HOME / ".local/src/whisper.cpp/build/bin/whisper-cli", "whisper-cli")
+
+
+def models_dir():
+    return Path(os.path.expanduser(os.environ.get("TRANSCRIBE_MODELS") or str(HOME / ".local/share/whisper-models")))
+
+
+class GpuLock:
+    """One transcribe job per machine on the GPU at a time."""
+
+    def __init__(self):
+        CACHE.mkdir(parents=True, exist_ok=True)
+        self.f = open(CACHE / "gpu.lock", "a+")
+
+    def _try(self):
+        try:
+            if WIN:
+                import msvcrt
+                self.f.seek(0)
+                msvcrt.locking(self.f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            return False
+
+    def __enter__(self):
+        if not self._try():
+            say("waiting for another transcribe job")
+            while not self._try():
+                time.sleep(2)
+        return self
+
+    def __exit__(self, *exc):
+        if WIN:
+            try:
+                import msvcrt
+                self.f.seek(0)
+                msvcrt.locking(self.f.fileno(), msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
+        self.f.close()
+
+
+def srt_to_text(srt):
+    out, prev = [], None
+    for line in srt.splitlines():
+        line = re.sub(r"<[^>]*>", "", line).rstrip("\r")
+        if not line.strip() or re.fullmatch(r"\d+", line.strip()) or "-->" in line:
+            continue
+        if line != prev:
+            out.append(line)
+            prev = line
+    return "\n".join(out) + "\n"
+
+
+# ---- the worker: runs where the transcription happens ---------------------------------
+
+def serve(job, src, lang, subs):
+    if not Path(job).is_dir():
+        print(f"job folder not found: {job}", file=sys.stderr)
+        return 1
+    cwd = os.getcwd()
+    os.chdir(job)
+    try:
+        return work(src, lang, subs)
+    finally:
+        os.chdir(cwd)
+
+
+def work(src, lang, subs):
+    wcli = whisper_cli()
+    if not wcli:
+        print("whisper-cli not found (build whisper.cpp, or set TRANSCRIBE_WHISPER in the env file)", file=sys.stderr)
+        return 1
+    mdir = models_dir()
+    turbo, kb = mdir / TURBO, mdir / KB
+    if not turbo.is_file():
+        print(f"{TURBO} not found in {mdir}", file=sys.stderr)
+        return 1
+    url = bool(re.match(r"https?://", src))
+    yt = []
+    if url:
+        ytdlp = tool("TRANSCRIBE_YTDLP", HOME / ".local/bin/yt-dlp", "yt-dlp")
+        if not ytdlp:
+            print("yt-dlp not found (see Install, or set TRANSCRIBE_YTDLP)", file=sys.stderr)
+            return 1
+        deno = tool("TRANSCRIBE_DENO", HOME / ".local/bin/deno", "deno")
+        yt = [ytdlp, "--encoding", "utf-8"] + (["--js-runtimes", f"deno:{deno}"] if deno else []) + ["--no-playlist"]
+        r = subprocess.run(yt + ["--skip-download", "--print", "%(title)s", "--", src],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        title = (r.stdout.strip().splitlines() or [""])[0].strip()
+        if not title:
+            say(f"yt-dlp could not read {src}")
+            return 1
+        Path("name").write_text(title + "\n", encoding="utf-8")
+        say("downloading audio")
+        if subprocess.run(yt + ["-q", "-x", "--audio-format", "wav", "--postprocessor-args",
+                                "ExtractAudio:-ar 16000 -ac 1", "-o", "audio.%(ext)s", "--", src]).returncode:
+            say(f"download failed: {src}")
+            return 1
+    else:
+        if subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", "audio.opus",
+                           "-ar", "16000", "-ac", "1", "audio.wav"]).returncode:
+            return 1
+        Path("audio.opus").unlink(missing_ok=True)
+
+    with GpuLock():
+        if lang == "auto":
+            r = subprocess.run([wcli, "-m", str(turbo), "-f", "audio.wav", "-l", "auto", "-dl"],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace")
+            m = re.search(r"auto-detected language: ([a-z]+)", r.stdout + r.stderr)
+            lang = m.group(1) if m else "en"
+            say(f"detected audio language: {lang}")
+
+        if url and subs != "none":
+            flags = ["--write-subs"] + (["--write-auto-subs"] if subs == "auto" else [])
+            subprocess.run(yt + ["--skip-download", *flags, "--sub-langs", f"{lang},{lang}-.*",
+                                 "--convert-subs", "srt", "-o", "sub", "--", src], capture_output=True)
+            picks = [f for f in [f"sub.{lang}.srt"] if Path(f).is_file()] + sorted(glob.glob(f"sub.{lang}-*.srt"))
+            if picks:
+                pick = picks[0]
+                which = pick[len("sub."):]
+                text = Path(pick).read_text(encoding="utf-8", errors="replace")
+                Path("out.srt").write_text(text, encoding="utf-8")
+                Path("out.txt").write_text(srt_to_text(text), encoding="utf-8")
+                Path("source").write_text(f"youtube subs ({which})\n", encoding="utf-8")
+                for f in glob.glob("sub.*"):
+                    os.remove(f)
+                Path("audio.wav").unlink(missing_ok=True)
+                say(f"used existing subtitles: {which}")
+                return 0
+            for f in glob.glob("sub.*"):
+                os.remove(f)
+            say(f"no {lang} subtitles, transcribing")
+
+        model = kb if lang == "sv" and kb.is_file() else turbo
+        say(f"transcribing with {model.stem}")
+        threads = max(1, (os.cpu_count() or 2) // 2)
+        with open("whisper.log", "w", encoding="utf-8") as log:
+            p = subprocess.Popen([wcli, "-m", str(model), "-f", "audio.wav", "-l", lang, "-t", str(threads),
+                                  "-pp", "-osrt", "-otxt", "-of", "out"], stdout=subprocess.DEVNULL, stderr=log)
+            last = None
+            try:
+                while p.poll() is None:
+                    time.sleep(2)
+                    found = re.findall(r"progress = *(\d+)%", Path("whisper.log").read_text(encoding="utf-8", errors="replace"))
+                    if found and found[-1] != last:
+                        last = found[-1]
+                        print(f"\r>> progress {last}%", end="", flush=True)
+            except KeyboardInterrupt:
+                p.terminate()
+                raise
+        print()
+        if p.returncode:
+            print("\n".join(Path("whisper.log").read_text(encoding="utf-8", errors="replace").splitlines()[-20:]))
+            return 1
+        Path("source").write_text(f"whisper ({lang}, {model.stem})\n", encoding="utf-8")
+        Path("audio.wav").unlink(missing_ok=True)
+        Path("whisper.log").unlink(missing_ok=True)
+        return 0
+
+
+# ---- the client ------------------------------------------------------------------------
+
+def audio_streams(path):
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries",
+                        "stream=codec_name,channels:stream_tags=language,title:stream_disposition=default,comment,visual_impaired",
+                        "-of", "json", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    try:
+        return json.loads(r.stdout or "{}").get("streams", [])
+    except ValueError:
+        return []
+
+
+def list_tracks(path):
+    for i, s in enumerate(audio_streams(path)):
+        t = s.get("tags", {})
+        d = " [default]" if s.get("disposition", {}).get("default") else ""
+        print(f"  -a {i}: {t.get('language', 'und')}, {s.get('channels', '?')}ch, {s.get('codec_name', '?')}, {t.get('title', '')}{d}")
+
+
+def pick_track(path):
+    """The English track with the most channels, skipping commentary and audio description. None: ffmpeg's pick."""
+    best, key = None, None
+    for i, s in enumerate(audio_streams(path)):
+        t = s.get("tags", {})
+        disp = s.get("disposition", {})
+        if t.get("language", "").lower() not in ("eng", "en"):
+            continue
+        title = t.get("title", "").lower()
+        if disp.get("comment") or disp.get("visual_impaired") or "comment" in title or "descri" in title:
+            continue
+        k = (s.get("channels", 0), disp.get("default", 0), -i)
+        if key is None or k > key:
+            best, key = i, k
+    return best
+
+
+def ssh_ok(server):
+    try:
+        return subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", server, "true"],
+                              capture_output=True, timeout=20).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def writable(folder):
+    """Write test with a time limit, so a hung network share cannot block the run."""
+    ok = []
+
+    def probe():
+        try:
+            f = Path(folder) / f".transcribe-probe-{os.getpid()}"
+            f.write_text("x")
+            f.unlink()
+            ok.append(True)
+        except OSError:
+            pass
+
+    t = threading.Thread(target=probe, daemon=True)
+    t.start()
+    t.join(5)
+    return bool(ok)
+
+
+def safe(name):
+    s = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", name).strip().rstrip(". ")
+    if s.split(".")[0].upper() in RESERVED:
+        s = "_" + s
+    return s or "transcript"
+
+
+def esc(s):
+    return s.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def client(argv):
+    ap = argparse.ArgumentParser(prog="transcribe", description="Video and audio to text with whisper.cpp.",
+                                 epilog="Settings and setup: see README.md.")
+    ap.add_argument("items", nargs="+", metavar="FILE|URL")
+    ap.add_argument("--local", action="store_true", help="transcribe on this machine, never use the server")
+    ap.add_argument("-l", dest="lang", default="auto", help="language: auto (default), sv, en, de or any Whisper code")
+    ap.add_argument("-a", dest="track", type=int, help="audio track N of a local file (numbers from --tracks)")
+    ap.add_argument("--tracks", action="store_true", help="list a file's audio tracks and exit")
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--autosubs", dest="subs", action="store_const", const="auto", help="also accept YouTube auto-subs")
+    g.add_argument("--nosubs", dest="subs", action="store_const", const="none", help="never use YouTube subs")
+    ap.add_argument("--srt", action="store_true", help="also save a .srt")
+    ap.add_argument("--txt", action="store_true", help="also save a .txt")
+    ap.add_argument("--all", action="store_true", help="also save .srt and .txt")
+    a = ap.parse_args(argv)
+    subs = a.subs or "manual"
+    want_srt, want_txt = a.srt or a.all, a.txt or a.all
+
+    if a.tracks:
+        for src in a.items:
+            print(src)
+            list_tracks(src)
+        return 0
+
+    server = os.environ.get("TRANSCRIBE_SERVER", "")
+    share = os.environ.get("TRANSCRIBE_SHARE", "")
+    rshare = (os.environ.get("TRANSCRIBE_REMOTE_SHARE") or share).rstrip("/")
+    rbin = os.environ.get("TRANSCRIBE_REMOTE_BIN", ".local/bin/transcribe")
+    remote = False
+    if not a.local and server and share:
+        if writable(share) and ssh_ok(server):
+            remote = True
+        else:
+            say(f"{server} not reachable or {share} not writable, transcribing locally")
+    if remote:
+        jobroot, rjobroot = Path(share) / "transcribe", f"{rshare}/transcribe"
+    else:
+        if not whisper_cli():
+            print("no server available and whisper-cli is not installed here (see local mode in README.md)", file=sys.stderr)
+            return 1
+        jobroot, rjobroot = CACHE / "jobs", None
+
+    failed = 0
+    for n, src in enumerate(a.items, 1):
+        url = bool(re.match(r"https?://", src))
+        if not url and not Path(src).is_file():
+            say(f"not found: {src}")
+            failed += 1
+            continue
+        job = f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{n}"
+        ljob = jobroot / job
+        ljob.mkdir(parents=True)
+        try:
+            if url:
+                rsrc = src
+            else:
+                (ljob / "name").write_text(Path(src).stem + "\n", encoding="utf-8")
+                sel = a.track if a.track is not None else pick_track(src)
+                mp = ["-map", f"0:a:{sel}"] if sel is not None else []
+                say(f"extracting audio: {Path(src).name}" + (f" (track {sel})" if sel is not None else ""))
+                if subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", src, *mp, "-vn", "-ac", "1",
+                                   "-ar", "16000", "-c:a", "libopus", "-b:a", "32k", str(ljob / "audio.opus")]).returncode:
+                    say(f"audio extraction failed: {src}")
+                    failed += 1
+                    continue
+                rsrc = "file"
+            if remote:
+                say(f"running on {server}")
+                cmd = " ".join(shlex.quote(x) for x in [rbin, "--serve", f"{rjobroot}/{job}", rsrc, a.lang, subs])
+                rc = subprocess.run(["ssh", "-t", server, cmd]).returncode
+            else:
+                say("running locally")
+                rc = serve(str(ljob), rsrc, a.lang, subs)
+            if rc:
+                say(f"failed: {src}")
+                failed += 1
+                continue
+            name = safe((ljob / "name").read_text(encoding="utf-8").strip().splitlines()[0])
+            dest = OUT
+            dest.mkdir(parents=True, exist_ok=True)
+            if want_srt and (ljob / "out.srt").is_file():
+                shutil.copyfile(ljob / "out.srt", dest / f"{name}.srt")
+            if want_txt:
+                shutil.copyfile(ljob / "out.txt", dest / f"{name}.txt")
+            method = (ljob / "source").read_text(encoding="utf-8").strip()
+            text = (ljob / "out.txt").read_text(encoding="utf-8", errors="replace")
+            head = f'---\ntitle: "{esc(name)}"\nsource: "{esc(src)}"\nmethod: "{esc(method)}"\n---\n\n'
+            (dest / f"{name}.md").write_text(head + text, encoding="utf-8")
+            say(f"done: {dest / f'{name}.md'} ({method})")
+        finally:
+            shutil.rmtree(ljob, ignore_errors=True)
+    return 1 if failed else 0
+
+
+def main():
+    load_env()
+    argv = sys.argv[1:]
+    try:
+        if argv[:1] == ["--serve"]:
+            if len(argv) != 5:
+                print(__doc__)
+                return 2
+            return serve(*argv[1:])
+        return client(argv)
+    except FileNotFoundError as e:
+        print(f"not installed: {e.filename}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print()
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())

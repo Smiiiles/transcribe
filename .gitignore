@@ -1,0 +1,11 @@
+env
+*.bak
+*.orig
+*.rej
+__pycache__/
+*.gguf
+*.bin
+*.wav
+*.mp3
+*.mkv
+*.mp4
