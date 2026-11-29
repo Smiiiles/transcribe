@@ -11,8 +11,8 @@ $cfg = "$env:APPDATA\transcribe"
 $envFile = "$cfg\env"
 
 function Say($m) { Write-Host ">> $m" }
-function Winget($id) {
-    winget install -e --id $id --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
+function Install-Pkg($id) {
+    winget.exe install -e --id $id --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
     if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1978335189 -and $LASTEXITCODE -ne -1978335212) { throw "winget install $id failed ($LASTEXITCODE)" }
 }
 function Set-EnvLine($name, $value) {
@@ -26,9 +26,9 @@ if ([Environment]::Is64BitOperatingSystem -eq $false -or $env:PROCESSOR_ARCHITEC
 if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { throw "winget is missing: install App Installer from the Microsoft Store" }
 
 Say "installing ffmpeg, yt-dlp and deno"
-Winget Gyan.FFmpeg
-Winget yt-dlp.yt-dlp
-Winget DenoLand.Deno
+Install-Pkg Gyan.FFmpeg
+Install-Pkg yt-dlp.yt-dlp
+Install-Pkg DenoLand.Deno
 
 Say "downloading transcribe.exe"
 New-Item -ItemType Directory -Force $bin | Out-Null
