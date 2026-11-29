@@ -33,6 +33,24 @@ For server mode, also:
 
 ## Install
 
+### Quick install
+
+The [latest release](https://github.com/Smiiiles/transcribe/releases/latest) has standalone binaries (no Python needed) and installers that do everything below: ffmpeg, yt-dlp, deno, whisper.cpp and the `large-v3-turbo` model. Linux and macOS:
+
+```bash
+curl -fsSL https://github.com/Smiiiles/transcribe/releases/latest/download/install.sh | bash
+```
+
+Windows (normal PowerShell, not admin):
+
+```powershell
+irm https://github.com/Smiiiles/transcribe/releases/latest/download/install.ps1 | iex
+```
+
+Add `--client` (Windows: `-Client`) on a server-mode client that never transcribes itself, and `--sv` (`-Sv`) for the Swedish model. Options need the script saved first, for example `curl -fsSLO https://github.com/Smiiiles/transcribe/releases/latest/download/install.sh && bash install.sh --sv`. Supported: Linux x86_64 and aarch64 (glibc 2.35 or newer), macOS on Apple Silicon, Windows x64. Server mode settings and the SSH key are still set up by hand, see the sections below and Settings.
+
+The sections below are the same steps by hand.
+
 ### whisper.cpp, models and yt-dlp on Linux (the server, and local mode on a Linux client)
 
 Fedora:
