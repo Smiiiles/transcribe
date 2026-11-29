@@ -19,7 +19,7 @@ Platforms:
 
 Tested before the Python rewrite: a Nobara 44 client (HP OmniBook X Flip 14) and a Fedora 44 server (Ryzen 5 2600, RX 480 4 GB). Windows local mode is tested with the Python version on Windows 11 (RTX 5070 Ti, whisper.cpp CUDA 12.4 build b5454, Python 3.14). Server mode on the Python version and macOS are not tested yet.
 
-Written with Claude (Anthropic). MIT licensed, see `LICENSE`. No Whisper models are included, Install shows where to download them.
+Written with Claude Opus 5.5 (Medium). MIT licensed, see `LICENSE`. No Whisper models are included, Install shows where to download them.
 
 ## Needs
 
