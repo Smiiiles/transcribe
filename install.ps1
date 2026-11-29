@@ -63,7 +63,7 @@ if (-not $Client) {
     }
 
     New-Item -ItemType Directory -Force $models | Out-Null
-    $want = @(@("large-v3-turbo-q5_0.bin", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin"))
+    $want = @(, @("large-v3-turbo-q5_0.bin", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin"))
     if ($Sv) { $want += , @("kb-whisper-large-q5_0.bin", "https://huggingface.co/KBLab/kb-whisper-large/resolve/main/ggml-model-q5_0.bin") }
     foreach ($m in $want) {
         if (Test-Path "$models\$($m[0])") { Say "$($m[0]) already there"; continue }

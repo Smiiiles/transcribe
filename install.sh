@@ -56,7 +56,7 @@ else
   brew install $P
 fi
 
-ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libopus || die "this ffmpeg has no libopus encoder"
+ffmpeg -hide_banner -encoders 2>/dev/null | grep libopus >/dev/null || die "this ffmpeg has no libopus encoder"
 
 say "downloading $ASSET"
 mkdir -p "$BIN"
