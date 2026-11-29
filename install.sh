@@ -40,11 +40,11 @@ if [ "$OS" = Linux ]; then
   if [ "$PM" = dnf ]; then
     P="curl unzip pipx"
     command -v ffmpeg >/dev/null || P="$P ffmpeg-free"
-    [ "$CLIENT" = 1 ] || P="$P cmake gcc-c++ git vulkan-headers vulkan-loader-devel glslc"
+    [ "$CLIENT" = 1 ] || P="$P cmake gcc-c++ git vulkan-headers vulkan-loader-devel glslc glslang spirv-headers-devel"
     sudo dnf install -y $P
   else
     P="curl unzip pipx ffmpeg"
-    [ "$CLIENT" = 1 ] || P="$P cmake g++ git libvulkan-dev glslc"
+    [ "$CLIENT" = 1 ] || P="$P cmake g++ git libvulkan-dev glslc glslang-tools spirv-headers"
     sudo apt-get update
     sudo apt-get install -y $P
   fi

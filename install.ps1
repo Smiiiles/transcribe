@@ -29,6 +29,8 @@ Say "installing ffmpeg, yt-dlp and deno"
 Install-Pkg Gyan.FFmpeg
 Install-Pkg yt-dlp.yt-dlp
 Install-Pkg DenoLand.Deno
+$yt = "$env:LOCALAPPDATA\Microsoft\WinGet\Links\yt-dlp.exe"
+if (Test-Path $yt) { Set-EnvLine TRANSCRIBE_YTDLP $yt }
 
 Say "downloading transcribe.exe"
 New-Item -ItemType Directory -Force $bin | Out-Null
