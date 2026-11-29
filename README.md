@@ -421,7 +421,7 @@ faster-whisper was dropped because CTranslate2 only accelerates on CUDA, so on a
 
 ## Code signing
 
-See [CODE_SIGNING.md](CODE_SIGNING.md).
+Free code signing for the Windows binary will be provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org), once the application is approved. See [CODE_SIGNING.md](CODE_SIGNING.md).
 
 ## License
 
