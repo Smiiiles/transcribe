@@ -11,10 +11,12 @@ $cfg = "$env:APPDATA\transcribe"
 $envFile = "$cfg\env"
 
 function Say($m) { Write-Host ">> $m" }
-function Install-Pkg($id) {
+function Install-Pkg($id, $have) {
+    if ($have -and (& $have)) { Say "$id already installed"; return }
     winget.exe install -e --id $id --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
     if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1978335189 -and $LASTEXITCODE -ne -1978335212) { throw "winget install $id failed ($LASTEXITCODE)" }
 }
+function Refresh-Path { $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User") }
 function Set-EnvLine($name, $value) {
     New-Item -ItemType Directory -Force $cfg | Out-Null
     $lines = @()
@@ -26,11 +28,18 @@ if ([Environment]::Is64BitOperatingSystem -eq $false -or $env:PROCESSOR_ARCHITEC
 if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { throw "winget is missing: install App Installer from the Microsoft Store" }
 
 Say "installing ffmpeg, yt-dlp and deno"
-Install-Pkg Gyan.FFmpeg
-Install-Pkg yt-dlp.yt-dlp
-Install-Pkg DenoLand.Deno
-$yt = "$env:LOCALAPPDATA\Microsoft\WinGet\Links\yt-dlp.exe"
-if (Test-Path $yt) { Set-EnvLine TRANSCRIBE_YTDLP $yt }
+Install-Pkg Gyan.FFmpeg { Get-Command ffmpeg -ErrorAction SilentlyContinue }
+Install-Pkg yt-dlp.yt-dlp { Get-Command yt-dlp -ErrorAction SilentlyContinue }
+Install-Pkg DenoLand.Deno { Get-Command deno -ErrorAction SilentlyContinue }
+Refresh-Path
+$cur = $null
+if (Test-Path $envFile) { $cur = ((Get-Content $envFile) -match "^TRANSCRIBE_YTDLP=" | Select-Object -Last 1) -replace "^TRANSCRIBE_YTDLP=", "" }
+$ok = $false
+if ($cur -and (Test-Path $cur)) { try { $ok = [bool](& $cur --version 2>$null) } catch { } }
+if (-not $ok) {
+    $yt = (Get-Command yt-dlp -ErrorAction SilentlyContinue).Source
+    if ($yt) { Set-EnvLine TRANSCRIBE_YTDLP $yt; Say "yt-dlp: $yt" }
+}
 
 Say "downloading transcribe.exe"
 New-Item -ItemType Directory -Force $bin | Out-Null
@@ -43,6 +52,7 @@ if (";$p;" -notlike "*;$bin;*") { [Environment]::SetEnvironmentVariable("Path", 
 if (-not $Client) {
     $w = $null
     if (Test-Path $envFile) { $w = ((Get-Content $envFile) -match "^TRANSCRIBE_WHISPER=" | Select-Object -Last 1) -replace "^TRANSCRIBE_WHISPER=", "" }
+    if (-not ($w -and (Test-Path $w))) { $w = (Get-Command whisper-cli -ErrorAction SilentlyContinue).Source; if ($w) { Set-EnvLine TRANSCRIBE_WHISPER $w } }
     if ($w -and (Test-Path $w)) {
         Say "whisper.cpp already set up: $w"
     } else {

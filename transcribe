@@ -160,6 +160,7 @@ def work(src, lang, subs):
         title = (r.stdout.strip().splitlines() or [""])[0].strip()
         if not title:
             say(f"yt-dlp could not read {src}")
+            print("\n".join(r.stderr.strip().splitlines()[-5:]), file=sys.stderr)
             return 1
         Path("name").write_text(title + "\n", encoding="utf-8")
         say("downloading audio")
@@ -397,7 +398,23 @@ def client(argv):
     return 1 if failed else 0
 
 
+def fix_frozen_env():
+    if not getattr(sys, "frozen", False):
+        return
+    if WIN:
+        import ctypes
+        ctypes.windll.kernel32.SetDllDirectoryW(None)
+        return
+    for k in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"):
+        orig = os.environ.pop(k + "_ORIG", None)
+        if orig is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = orig
+
+
 def main():
+    fix_frozen_env()
     load_env()
     argv = sys.argv[1:]
     try:

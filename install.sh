@@ -23,6 +23,15 @@ ARCH=$(uname -m)
 
 say() { printf '>> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1 || [ -x "$BIN/$1" ]; }
+
+WCLI=$(sed -n 's/^\(export \)\{0,1\}TRANSCRIBE_WHISPER=//p' "$HOME/.config/transcribe/env" 2>/dev/null | tail -n 1 || true)
+WCLI=${WCLI/#\~/$HOME}
+[ -x "$WCLI" ] || WCLI=""
+[ -n "$WCLI" ] || [ ! -x "$HOME/.local/src/whisper.cpp/build/bin/whisper-cli" ] || WCLI="$HOME/.local/src/whisper.cpp/build/bin/whisper-cli"
+[ -n "$WCLI" ] || WCLI=$(command -v whisper-cli || true)
+NEED_W=0
+[ "$CLIENT" = 1 ] || [ -n "$WCLI" ] || NEED_W=1
 
 case "$OS-$ARCH" in
   Linux-x86_64) ASSET=transcribe-linux-x86_64 ;;
@@ -40,20 +49,22 @@ if [ "$OS" = Linux ]; then
   if [ "$PM" = dnf ]; then
     P="curl unzip pipx"
     command -v ffmpeg >/dev/null || P="$P ffmpeg-free"
-    [ "$CLIENT" = 1 ] || P="$P cmake gcc-c++ git vulkan-headers vulkan-loader-devel glslc glslang spirv-headers-devel"
+    [ "$NEED_W" = 0 ] || P="$P cmake gcc-c++ git vulkan-headers vulkan-loader-devel glslc glslang spirv-headers-devel"
     sudo dnf install -y $P
   else
-    P="curl unzip pipx ffmpeg"
-    [ "$CLIENT" = 1 ] || P="$P cmake g++ git libvulkan-dev glslc glslang-tools spirv-headers"
+    P="curl unzip pipx"
+    have ffmpeg || P="$P ffmpeg"
+    [ "$NEED_W" = 0 ] || P="$P cmake g++ git libvulkan-dev glslc glslang-tools spirv-headers"
     sudo apt-get update
     sudo apt-get install -y $P
   fi
 else
   command -v brew >/dev/null || die "Homebrew is needed: https://brew.sh"
   say "installing packages"
-  P="ffmpeg yt-dlp deno"
-  [ "$CLIENT" = 1 ] || P="$P whisper-cpp"
-  brew install $P
+  P=""
+  for c in ffmpeg yt-dlp deno; do have $c || P="$P $c"; done
+  [ "$NEED_W" = 0 ] || P="$P whisper-cpp"
+  [ -z "$P" ] || brew install $P
 fi
 
 ffmpeg -hide_banner -encoders 2>/dev/null | grep libopus >/dev/null || die "this ffmpeg has no libopus encoder"
@@ -65,16 +76,22 @@ chmod 755 "$BIN/transcribe.new"
 mv -f "$BIN/transcribe.new" "$BIN/transcribe"
 
 if [ "$OS" = Linux ]; then
-  say "installing yt-dlp and deno"
-  pipx install --force "yt-dlp[default]"
-  case "$ARCH" in x86_64) D=x86_64-unknown-linux-gnu ;; aarch64) D=aarch64-unknown-linux-gnu ;; esac
-  T=$(mktemp -d)
-  curl -fL --progress-bar -o "$T/deno.zip" "https://github.com/denoland/deno/releases/latest/download/deno-$D.zip"
-  unzip -o -q "$T/deno.zip" -d "$BIN"
-  chmod +x "$BIN/deno"
-  rm -rf "$T"
+  if have yt-dlp; then say "yt-dlp already installed"; else say "installing yt-dlp"; pipx install "yt-dlp[default]"; fi
+  if have deno; then
+    say "deno already installed"
+  else
+    say "installing deno"
+    case "$ARCH" in x86_64) D=x86_64-unknown-linux-gnu ;; aarch64) D=aarch64-unknown-linux-gnu ;; esac
+    T=$(mktemp -d)
+    curl -fL --progress-bar -o "$T/deno.zip" "https://github.com/denoland/deno/releases/latest/download/deno-$D.zip"
+    unzip -o -q "$T/deno.zip" -d "$BIN"
+    chmod +x "$BIN/deno"
+    rm -rf "$T"
+  fi
 
-  if [ "$CLIENT" = 0 ]; then
+  if [ "$NEED_W" = 0 ]; then
+    [ "$CLIENT" = 1 ] || say "whisper-cli already installed: $WCLI"
+  else
     W="$HOME/.local/src/whisper.cpp"
     say "building whisper.cpp with Vulkan in $W"
     if [ -d "$W/.git" ]; then git -C "$W" pull --ff-only; else git clone --depth 1 https://github.com/ggml-org/whisper.cpp "$W"; fi
