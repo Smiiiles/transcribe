@@ -419,6 +419,10 @@ faster-whisper was dropped because CTranslate2 only accelerates on CUDA, so on a
 - [KB-Whisper](https://huggingface.co/KBLab/kb-whisper-large) from KBLab (National Library of Sweden) is the Swedish model.
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) downloads URLs and subtitles.
 
+## Code signing
+
+See [CODE_SIGNING.md](CODE_SIGNING.md).
+
 ## License
 
 MIT, see `LICENSE`. The models and the tools above have their own licenses.

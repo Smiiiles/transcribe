@@ -30,4 +30,8 @@ The installers install everything transcribe needs: ffmpeg, yt-dlp, deno, whispe
 | `transcribe-windows-x86_64.exe` | Standalone binary, Windows x64 |
 | `transcribe.py` | The plain Python script (Python 3.10+, standard library only), for any other platform |
 
-The binaries are not code-signed. Windows SmartScreen may warn on first run (More info, Run anyway). On macOS the installer downloads with curl, which skips the Gatekeeper quarantine; a binary downloaded in a browser needs `xattr -d com.apple.quarantine transcribe-macos-arm64`.
+Every file is attested by GitHub, so you can check it was built from this repo by the release workflow:
+
+    gh attestation verify transcribe-linux-x86_64 -R Smiiiles/transcribe
+
+The binaries are not code-signed yet. Windows SmartScreen may warn on first run (More info, Run anyway). On macOS the installer downloads with curl, which skips the Gatekeeper quarantine; a binary downloaded in a browser needs `xattr -d com.apple.quarantine transcribe-macos-arm64`.
