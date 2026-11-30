@@ -1,4 +1,12 @@
-# transcribe
+<h1 align="center">transcribe</h1>
+
+<p align="center">
+  <a href="https://github.com/Smiiiles/transcribe/releases/latest"><img src="https://img.shields.io/github/v/release/Smiiiles/transcribe" alt="Latest release"></a>
+  <a href="https://github.com/Smiiiles/transcribe/stargazers"><img src="https://img.shields.io/github/stars/Smiiiles/transcribe" alt="GitHub stars"></a>
+  <a href="https://github.com/Smiiiles/transcribe/commits/main"><img src="https://img.shields.io/github/last-commit/Smiiiles/transcribe" alt="Last commit"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Smiiiles/transcribe" alt="License"></a>
+  <a href="https://ko-fi.com/smiiles"><img src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
+</p>
 
 Local video and audio transcription with whisper.cpp. By default the client (a laptop) sends the audio to a Linux server with a GPU, the server transcribes it, and the transcript comes back to the client. When no server is set up or it does not answer, or with `--local`, the client transcribes on its own GPU instead. Files move through a shared folder and commands go over SSH. Nothing leaves your own machines, except URL downloads through yt-dlp.
 
@@ -19,7 +27,7 @@ Platforms:
 
 Tested before the Python rewrite: a Nobara 44 client (HP OmniBook X Flip 14) and a Fedora 44 server (Ryzen 5 2600, RX 480 4 GB). Windows local mode is tested with the Python version on Windows 11 (RTX 5070 Ti, whisper.cpp CUDA 12.4 build b5454, Python 3.14). Server mode on the Python version and macOS are not tested yet.
 
-Written with Claude Opus 5.5 (Medium). MIT licensed, see `LICENSE`. No Whisper models are included, Install shows where to download them.
+No Whisper models are included, Install shows where to download them.
 
 ## Needs
 
@@ -31,7 +39,7 @@ For server mode, also:
 - SSH login from the client to the server with a key and no password prompt.
 - One folder both machines can write to, for example an SMB share. On a Linux client, mount it at the same path as on the server. On macOS and Windows the paths differ, so set `TRANSCRIBE_REMOTE_SHARE` (see Settings).
 
-## Install
+## Installing it
 
 ### Quick install
 
@@ -329,7 +337,7 @@ New-Item -ItemType Directory -Force "$HOME\.local\bin" | Out-Null; Copy-Item "$H
 
 `env.example` in the repo lists every setting with its default.
 
-## Usage
+## Using it
 
 ```bash
 transcribe [--local] [-l auto|sv|en|de] [-a N] [--tracks] [--autosubs|--nosubs] [--srt] [--txt] [--all] <file|url>...
@@ -423,6 +431,22 @@ faster-whisper was dropped because CTranslate2 only accelerates on CUDA, so on a
 
 The Windows binary is not code-signed. Every release file has a GitHub build provenance attestation instead, see [CODE_SIGNING.md](CODE_SIGNING.md).
 
+## A few notes
+
+- This is a side project, maintained when time allows. Bug reports and pull requests are welcome. If something breaks, say which OS, GPU and mode (server, client or `--local`) you use, and include the full terminal output of the failing command. That helps a lot when trying to reproduce it.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to get started. Everyone taking part in the project is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Support
+
+If it's useful to you, starring the repo or buying me a coffee on [Ko-fi](https://ko-fi.com/smiiles) helps keep it going.
+
+Questions, bugs or feature requests: open an [issue](https://github.com/Smiiiles/transcribe/issues), or email [smiles.foil072@passinbox.com](mailto:smiles.foil072@passinbox.com).
+
 ## License
 
-MIT, see `LICENSE`. The models and the tools above have their own licenses.
+MIT, see [LICENSE](LICENSE). The models and the tools above have their own licenses.
+
+Written with Claude Opus 5.5 (Medium).
