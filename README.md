@@ -431,9 +431,9 @@ faster-whisper was dropped because CTranslate2 only accelerates on CUDA, so on a
 
 The Windows binary is not code-signed. Every release file has a GitHub build provenance attestation instead, see [CODE_SIGNING.md](CODE_SIGNING.md).
 
-## A few notes
+## Notes
 
-- This is a side project, maintained when time allows. Bug reports and pull requests are welcome. If something breaks, say which OS, GPU and mode (server, client or `--local`) you use, and include the full terminal output of the failing command. That helps a lot when trying to reproduce it.
+- Built for my own setup and fixed when I have time. Issues and pull requests are welcome. If something breaks, say which OS, GPU and mode (server, client or `--local`) you use, and include the full terminal output of the failing command. That helps a lot when trying to reproduce it.
 
 ## Contributing
 
