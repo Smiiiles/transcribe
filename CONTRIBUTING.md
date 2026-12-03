@@ -9,22 +9,23 @@ Open an [issue](https://github.com/Smiiiles/transcribe/issues). Describe what yo
 ## Making a change
 
 1. Fork the repo and branch off `main`.
-2. Make your change in the existing code style. Look at the surrounding code first so it fits in.
-3. Run `transcribe` on a short test file in the modes your change touches (server, client, `--local`), on Linux and, if you can, macOS or Windows. Check `bash -n` on shell scripts.
+2. Run `transcribe` on a short test file in the modes your change touches (server, client, `--local`), on Linux and, if you can, macOS or Windows.
+3. Run the same check as CI:
+
+   ~~~
+   shellcheck -S error -e SC2148 transcribe install.sh
+   ~~~
+
 4. Open a pull request that says what changed and how you tested it.
 
-For larger changes or new features, open an issue first, so the idea and approach can be discussed before you spend time on it.
+Open an issue first for bigger changes or new features, so we can agree on the approach before you spend time on it.
 
-## Review
+## Be careful with
 
-Every pull request is reviewed before merging. Changes get extra attention when they touch:
+- the installers: what they download and from where. People pipe them straight into a shell, so a changed URL runs someone else's code on their machine
+- cleanup in the shared folder. It's often a share used for other files too, so a wrong delete hits more than transcribe's own files
 
-- the SSH commands and anything that runs on the server
-- the installers, especially what they download and from where
-- file deletion and cleanup in the shared folder
-- anything that sends files or audio off the machine
-
-If your change touches any of these, say so in the pull request and explain why it's needed.
+Say in the pull request if your change touches any of these, and why.
 
 ## License
 
