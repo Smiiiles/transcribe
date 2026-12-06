@@ -1,0 +1,8 @@
+`install.sh`	Installer for Linux and macOS
+`install.ps1`	Installer for Windows
+`transcribe-linux-x86_64`	Standalone binary, Linux x86_64
+`transcribe-linux-aarch64`	Standalone binary, Linux ARM64
+`transcribe-macos-arm64`	Standalone binary, macOS Apple Silicon
+`transcribe-windows-x86_64.exe`	Standalone binary, Windows x64
+`transcribe.py`	The plain Python script (Python 3.10+, standard library only), for any other platform
+Source code (zip, tar.gz)	The repo at this version

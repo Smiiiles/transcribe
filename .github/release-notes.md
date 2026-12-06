@@ -10,6 +10,10 @@ Windows (normal PowerShell, not admin):
 
 The installers install everything transcribe needs: ffmpeg, yt-dlp, deno, whisper.cpp (Vulkan build on Linux, Homebrew on macOS, CUDA or CPU build on Windows) and the `large-v3-turbo` model. Add `--client` (Windows: `-Client`) on a server-mode client that never transcribes itself, and `--sv` (`-Sv`) for the Swedish model. Options need the script saved first, for example `curl -fsSLO .../install.sh && bash install.sh --sv`.
 
+## What's new in $VERSION
+
+$CHANGES
+
 ## Supported
 
 | Platform | Arch | Notes |
@@ -20,18 +24,12 @@ The installers install everything transcribe needs: ffmpeg, yt-dlp, deno, whispe
 
 ## Files
 
-| File | What it is |
-| --- | --- |
-| `install.sh` | Installer for Linux and macOS |
-| `install.ps1` | Installer for Windows |
-| `transcribe-linux-x86_64` | Standalone binary, Linux x86_64 |
-| `transcribe-linux-aarch64` | Standalone binary, Linux ARM64 |
-| `transcribe-macos-arm64` | Standalone binary, macOS Apple Silicon |
-| `transcribe-windows-x86_64.exe` | Standalone binary, Windows x64 |
-| `transcribe.py` | The plain Python script (Python 3.10+, standard library only), for any other platform |
+$FILES
 
 Every file is attested by GitHub, so you can check it was built from this repo by the release workflow:
 
     gh attestation verify transcribe-linux-x86_64 -R Smiiiles/transcribe
 
 The binaries are not code-signed yet. Windows SmartScreen may warn on first run (More info, Run anyway). On macOS the installer downloads with curl, which skips the Gatekeeper quarantine; a binary downloaded in a browser needs `xattr -d com.apple.quarantine transcribe-macos-arm64`.
+
+**Full changelog:** [CHANGELOG.md](https://github.com/Smiiiles/transcribe/blob/main/CHANGELOG.md)

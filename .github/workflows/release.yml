@@ -10,7 +10,14 @@ permissions:
   attestations: write
 
 jobs:
+  changelog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: .github/release-notes.sh "$GITHUB_REF_NAME" > /dev/null
+
   build:
+    needs: changelog
     strategy:
       matrix:
         include:
@@ -53,6 +60,16 @@ jobs:
       - uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/*
-      - run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file .github/release-notes.md --generate-notes
+      - name: Create or update the release
         env:
           GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$GITHUB_REF_NAME
+          # shellcheck disable=SC2046
+          .github/release-notes.sh "$tag" $(ls dist) > "$RUNNER_TEMP/notes.md"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/* --clobber
+            gh release edit "$tag" --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release create "$tag" dist/* --title "$tag" --verify-tag --notes-file "$RUNNER_TEMP/notes.md"
+          fi
