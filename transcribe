@@ -155,6 +155,9 @@ def work(src, lang, subs):
             return 1
         deno = tool("TRANSCRIBE_DENO", HOME / ".local/bin/deno", "deno")
         yt = [ytdlp, "--encoding", "utf-8"] + (["--js-runtimes", f"deno:{deno}"] if deno else []) + ["--no-playlist"]
+        if re.match(r"https?://([a-z0-9-]+\.)*tiktok\.com/", src, re.I):
+            # TikTok's audio-only format is the background music, the speech is only in the video formats
+            yt += ["-f", "b[vcodec^=h264]/b/ba"]
         r = subprocess.run(yt + ["--skip-download", "--print", "%(title)s", "--", src],
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
         title = (r.stdout.strip().splitlines() or [""])[0].strip()
@@ -415,6 +418,9 @@ def fix_frozen_env():
 
 def main():
     fix_frozen_env()
+    for f in (sys.stdout, sys.stderr):
+        if not f.isatty():   # piped output on Windows is cp1252: mangles titles, and crashes on emoji
+            f.reconfigure(encoding="utf-8", errors="replace")
     load_env()
     argv = sys.argv[1:]
     try:
