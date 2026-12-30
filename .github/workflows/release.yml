@@ -3,18 +3,22 @@ name: release
 on:
   push:
     tags: ["v*"]
+  # Builds and tests the binaries without releasing them
+  pull_request:
+    paths: [".github/workflows/release.yml", ".github/requirements-build.txt"]
 
 permissions:
-  contents: write
-  id-token: write
-  attestations: write
+  contents: read
 
 jobs:
   changelog:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - run: .github/release-notes.sh "$GITHUB_REF_NAME" > /dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: github.event_name == 'push'
+        run: .github/release-notes.sh "$GITHUB_REF_NAME" > /dev/null
 
   build:
     needs: changelog
@@ -34,31 +38,75 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: pip install pyinstaller
+      - run: pip install --require-hashes -r .github/requirements-build.txt
       - run: cp transcribe transcribe.py
-      - run: pyinstaller --onefile --name "${{ matrix.name }}" transcribe.py
+      # An .exe without name, version and author looks suspicious to antivirus programs
+      - name: Windows version info
+        if: runner.os == 'Windows'
+        run: |
+          v=$(sed -n 's/^## \[\([0-9.]*\)\].*/\1/p' CHANGELOG.md | head -1)
+          cat > version.txt <<EOF
+          VSVersionInfo(
+            ffi=FixedFileInfo(filevers=(${v//./, }, 0), prodvers=(${v//./, }, 0)),
+            kids=[
+              StringFileInfo([StringTable("040904B0", [
+                StringStruct("CompanyName", "Smiiiles"),
+                StringStruct("FileDescription", "transcribe - video and audio to text"),
+                StringStruct("FileVersion", "$v"),
+                StringStruct("InternalName", "transcribe"),
+                StringStruct("LegalCopyright", "MIT License, github.com/Smiiiles/transcribe"),
+                StringStruct("OriginalFilename", "transcribe-windows-x86_64.exe"),
+                StringStruct("ProductName", "transcribe"),
+                StringStruct("ProductVersion", "$v")])]),
+              VarFileInfo([VarStruct("Translation", [1033, 1200])])
+            ]
+          )
+          EOF
+          echo "VERSION_ARGS=--version-file version.txt" >> "$GITHUB_ENV"
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+      # shellcheck disable=SC2086
+      - run: pyinstaller --onefile $VERSION_ARGS --name "$NAME" transcribe.py
+        env:
+          NAME: ${{ matrix.name }}
       - run: ./dist/${{ matrix.name }}* --help
-      - uses: actions/upload-artifact@v7
+      - name: Check the version info
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $i = (Get-Item dist\*.exe).VersionInfo
+          $i | Format-List CompanyName, FileDescription, FileVersion, ProductName, LegalCopyright
+          if ($i.FileVersion -ne $env:VERSION -or $i.ProductName -ne 'transcribe') { throw 'version info is missing or wrong' }
+          Get-FileHash dist\*.exe | Format-List
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ${{ matrix.name }}
           path: dist/${{ matrix.name }}*
 
   release:
     needs: build
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
       - run: cp transcribe dist/transcribe.py && cp install.sh install.ps1 dist/
       - run: (cd dist && sha256sum -- * > SHA256SUMS)
-      - uses: actions/attest-build-provenance@v4
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*
       - name: Create or update the release

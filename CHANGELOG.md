@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Windows: the `.exe` now shows its name, version and author, so antivirus programs have less reason to distrust it.
+
+### Security
+
+- The build tools are locked to exact versions, and only the release job can write to releases.
+
 ## [1.0.3] - 2026-12-30
 
 ### Fixed
